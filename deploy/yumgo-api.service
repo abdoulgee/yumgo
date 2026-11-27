@@ -1,0 +1,53 @@
+# systemd unit for the Yumgo API.
+#   sudo cp deploy/yumgo-api.service /etc/systemd/system/
+#   sudo systemctl enable --now yumgo-api
+
+[Unit]
+Description=Yumgo escrow API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+User=yumgo
+Group=yumgo
+WorkingDirectory=/opt/yumgo/backend
+EnvironmentFile=/opt/yumgo/backend/.env
+
+# One worker. The WebSocket hub keeps chat rooms in process memory, so a
+# second worker would split members across rooms that cannot see each other.
+# Scaling out means moving the broadcast onto Redis first.
+ExecStart=/opt/yumgo/backend/.venv/bin/uvicorn app.main:app \
+    --host 127.0.0.1 \
+    --port 8000 \
+    --workers 1 \
+    --proxy-headers \
+    --forwarded-allow-ips=127.0.0.1 \
+    --no-access-log
+
+Restart=always
+RestartSec=3
+TimeoutStopSec=20
+
+# --- Hardening ---
+# The service needs to read its code and write only its database and uploads.
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+ReadWritePaths=/opt/yumgo/backend/data /opt/yumgo/backend/uploads
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=yumgo-api
+
+[Install]
+WantedBy=multi-user.target
